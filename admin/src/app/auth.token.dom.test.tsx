@@ -31,6 +31,17 @@ function failingOnce(failure: AdminError, answer: unknown) {
   };
 }
 
+function alwaysFail(failure: AdminError) {
+  let calls = 0;
+  return {
+    calls: () => calls,
+    check: () => {
+      calls += 1;
+      return Promise.reject(failure);
+    },
+  };
+}
+
 test("a rejected reset check shows error.actionFailed instead of the invalid-link message; Try again checks again", async () => {
   window.history.replaceState(null, "", "#reset-token");
   const stub = failingOnce(new AdminError("internal", 500, "boom"), { token_state: "pending" });
@@ -47,9 +58,12 @@ test("a rejected reset check shows error.actionFailed instead of the invalid-lin
   expect(screen.queryByText(t("auth.reset.invalid"))).toBeNull();
   expect(screen.queryByText(t("auth.reset.requestNew"))).toBeNull();
 
-  await userEvent.click(screen.getByRole("button", { name: t("common.tryAgain") }));
+  const retry = screen.getByRole("button", { name: t("common.tryAgain") });
+  await userEvent.click(retry);
 
-  expect(await screen.findByLabelText(t("auth.reset.newPassword"))).toBeDefined();
+  const password = await screen.findByLabelText(t("auth.reset.newPassword"));
+  expect(password).toBeDefined();
+  expect(document.activeElement).toBe(password);
   expect(screen.queryByText(t("error.actionFailed"))).toBeNull();
   expect(stub.calls()).toBe(2);
 });
@@ -72,11 +86,58 @@ test("a rejected invitation check shows error.actionFailed instead of the expire
   expect(await screen.findByText(t("error.actionFailed"))).toBeDefined();
   expect(screen.queryByText(t("auth.invite.expired"))).toBeNull();
 
-  await userEvent.click(screen.getByRole("button", { name: t("common.tryAgain") }));
+  const retry = screen.getByRole("button", { name: t("common.tryAgain") });
+  await userEvent.click(retry);
 
-  expect(
-    await screen.findByText(t("auth.invite.text", { email: "ivy@oxleaf.test" })),
-  ).toBeDefined();
+  const invitationText = await screen.findByText(
+    t("auth.invite.text", { email: "ivy@oxleaf.test" }),
+  );
+  expect(invitationText).toBeDefined();
+  expect(document.activeElement).toBe(screen.getByLabelText(t("auth.reset.newPassword")));
   expect(screen.queryByText(t("error.actionFailed"))).toBeNull();
+  expect(stub.calls()).toBe(2);
+});
+
+test("a failed reset retry keeps the Try again button mounted and restores its focus", async () => {
+  window.history.replaceState(null, "", "#reset-token");
+  const stub = alwaysFail(new AdminError("internal", 500, "boom"));
+  render(
+    <FormProviders
+      data={createDataStub({ password_reset_check: stub.check })}
+      router={createRouterStub({ screen: "auth.reset", view: "auth.reset" }).router}
+    >
+      <ResetView />
+    </FormProviders>,
+  );
+
+  expect(await screen.findByText(t("error.actionFailed"))).toBeDefined();
+  const retry = screen.getByRole("button", { name: t("common.tryAgain") });
+  await userEvent.click(retry);
+
+  expect(await screen.findByText(t("error.actionFailed"))).toBeDefined();
+  expect(screen.getByRole("button", { name: t("common.tryAgain") })).toBe(retry);
+  expect(document.activeElement).toBe(retry);
+  expect(stub.calls()).toBe(2);
+});
+
+test("a failed invitation retry keeps the Try again button mounted and restores its focus", async () => {
+  window.history.replaceState(null, "", "#invite-token");
+  const stub = alwaysFail(new AdminError("network", 0, "offline"));
+  render(
+    <FormProviders
+      data={createDataStub({ invitation_check: stub.check })}
+      router={createRouterStub({ screen: "auth.invitation", view: "auth.invitation" }).router}
+    >
+      <InvitationView />
+    </FormProviders>,
+  );
+
+  expect(await screen.findByText(t("error.actionFailed"))).toBeDefined();
+  const retry = screen.getByRole("button", { name: t("common.tryAgain") });
+  await userEvent.click(retry);
+
+  expect(await screen.findByText(t("error.actionFailed"))).toBeDefined();
+  expect(screen.getByRole("button", { name: t("common.tryAgain") })).toBe(retry);
+  expect(document.activeElement).toBe(retry);
   expect(stub.calls()).toBe(2);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { checkPair, fragmentToken, PasswordPair, problemOn, type PairErrors } from "../app/auth";
 import { signInTarget } from "../app/redirect";
 import { useAdminRouter } from "../app/adminRouter";
@@ -13,6 +13,7 @@ const NO_ERRORS: PairErrors = { password: null, confirm: null };
 
 type State =
   | { kind: "checking" }
+  | { kind: "retrying" }
   | { kind: "pending"; email: string }
   | { kind: "expired" }
   | { kind: "unchecked" };
@@ -33,13 +34,14 @@ export default function View() {
   const [state, setState] = useState<State>(
     token === null ? { kind: "expired" } : { kind: "checking" },
   );
+  const retryButton = useRef<HTMLButtonElement>(null);
   const [values, setValues] = useState({ password: "", confirm: "" });
   const [errors, setErrors] = useState<PairErrors>(NO_ERRORS);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // The check runs whenever the state is `checking`: on mount, and again after "Try again".
-  const checking = state.kind === "checking";
+  const checking = state.kind === "checking" || state.kind === "retrying";
   useEffect(() => {
     if (token === null || !checking) return undefined;
     let active = true;
@@ -60,6 +62,10 @@ export default function View() {
       active = false;
     };
   }, [data, token, checking]);
+
+  useEffect(() => {
+    if (state.kind === "unchecked") retryButton.current?.focus();
+  }, [state]);
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -90,14 +96,16 @@ export default function View() {
         <p role="alert" className="text-base text-danger">
           {t("auth.invite.expired")}
         </p>
-      ) : state.kind === "unchecked" ? (
+      ) : state.kind === "unchecked" || state.kind === "retrying" ? (
         <div className="flex flex-col items-start gap-4">
           <p role="alert" className="text-base text-danger">
             {t("error.actionFailed")}
           </p>
           <Button
+            ref={retryButton}
+            busy={state.kind === "retrying"}
             onClick={() => {
-              setState({ kind: "checking" });
+              setState({ kind: "retrying" });
             }}
           >
             {t("common.tryAgain")}

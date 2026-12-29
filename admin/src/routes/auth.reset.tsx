@@ -1,4 +1,4 @@
-import { useEffect, useState, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { checkPair, fragmentToken, PasswordPair, problemOn, type PairErrors } from "../app/auth";
 import { setFlash } from "../app/flash";
 import { useDocumentTitle } from "../app/title";
@@ -21,16 +21,17 @@ export default function View() {
   const title = t("auth.reset.title");
   useDocumentTitle(title);
   const [token] = useState(() => fragmentToken());
-  const [state, setState] = useState<"checking" | "pending" | "invalid" | "unchecked">(
+  const [state, setState] = useState<"checking" | "retrying" | "pending" | "invalid" | "unchecked">(
     token === null ? "invalid" : "checking",
   );
+  const retryButton = useRef<HTMLButtonElement>(null);
   const [values, setValues] = useState({ password: "", confirm: "" });
   const [errors, setErrors] = useState<PairErrors>(NO_ERRORS);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // The check runs whenever the state is `checking`: on mount, and again after "Try again".
-  const checking = state === "checking";
+  const checking = state === "checking" || state === "retrying";
   useEffect(() => {
     if (token === null || !checking) return undefined;
     let active = true;
@@ -46,6 +47,10 @@ export default function View() {
       active = false;
     };
   }, [data, token, checking]);
+
+  useEffect(() => {
+    if (state === "unchecked") retryButton.current?.focus();
+  }, [state]);
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -80,14 +85,16 @@ export default function View() {
           </p>
           <Link to="/admin/forgot-password">{t("auth.reset.requestNew")}</Link>
         </div>
-      ) : state === "unchecked" ? (
+      ) : state === "unchecked" || state === "retrying" ? (
         <div className="flex flex-col items-start gap-4">
           <p role="alert" className="text-base text-danger">
             {t("error.actionFailed")}
           </p>
           <Button
+            ref={retryButton}
+            busy={state === "retrying"}
             onClick={() => {
-              setState("checking");
+              setState("retrying");
             }}
           >
             {t("common.tryAgain")}
